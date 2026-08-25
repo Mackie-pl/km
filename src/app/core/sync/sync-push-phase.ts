@@ -96,6 +96,7 @@ export class SyncPushPhase {
 					entry.id,
 					adapter.id,
 					this.#pushedContentHash(entry),
+					entry.revision,
 				);
 				debugLog(
 					`[Sync] push ok "${entry.path}" → ${adapter.id} (rev ${String(entry.revision)})`,

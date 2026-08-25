@@ -3,6 +3,7 @@ import {
 	createMockWorkspace,
 	setupVaultStore,
 } from '@core/__tests__/test-setup';
+import { hashContent } from '@vault/vault-utils';
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 
@@ -301,6 +302,36 @@ describe('VaultReconciler (via VaultStore public API)', () => {
 			const renamed = vault.getByPath('new.md');
 			expect(renamed).toBeDefined();
 			expect(renamed?.name).toBe('new.md');
+		});
+
+		it('applies a clean rename when pending came from a pull, not a local edit', async () => {
+			const ws = createMockWorkspace({
+				id: 'ws-1',
+				activeSyncAdapters: ['test-fs', 'remote-1'],
+			});
+			const { vault } = setupVaultStore(ws);
+			await vault.init();
+
+			await vault.createFile('old.md', 'content');
+			const created = vault.getByPath('old.md')!;
+			await vault.markAdapterSynced(
+				created.id,
+				'remote-1',
+				hashContent('content'),
+			);
+
+			// A pull lists the remote AFTER the external rename landed, so the
+			// old path is missing and gets flagged pending — no local edit.
+			await vault.markPendingForAdapter('remote-1', new Set());
+			expect(vault.getByPath('old.md')?.pendingAdapters).toContain(
+				'remote-1',
+			);
+
+			await vault.applyExternalRename('old.md', 'new.md', 'remote-1');
+
+			// Rename applies cleanly — no resurrected duplicate at the old path.
+			expect(vault.getByPath('old.md')).toBeUndefined();
+			expect(vault.getByPath('new.md')?.content).toBe('content');
 		});
 
 		it('should preserve local changes as a new entry on rename conflict', async () => {

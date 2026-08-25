@@ -11,6 +11,7 @@ import { TestFsAdapter } from '@core/adapters/test-fs.adapter';
 import { signal, computed } from '@angular/core';
 import { createMockWorkspace } from '@core/__tests__/test-setup';
 import { timeout } from '@core/utils/async';
+import { hashContent } from '@vault/vault-utils';
 
 interface SyncTestContext {
 	engine: SyncEngineService;
@@ -98,7 +99,14 @@ async function waitFor(
 ): Promise<void> {
 	const start = Date.now();
 	while (!predicate()) {
-		if (Date.now() - start > timeoutMs) return;
+		if (Date.now() - start > timeoutMs) {
+			// Throw rather than return: silently falling through leaves the
+			// following assertions to fail on whatever state happens to exist,
+			// which reads as a logic bug instead of "the engine never settled".
+			throw new Error(
+				`waitFor: condition not met within ${String(timeoutMs)}ms`,
+			);
+		}
 		await timeout(10);
 	}
 }
@@ -453,7 +461,14 @@ describe('SyncEngineService', () => {
 			await vault.init();
 			await vault.createFile('old-watch.md', 'renamed externally');
 			const entry = vault.getByPath('old-watch.md')!;
-			await vault.markAdapterSynced(entry.id, 'test-fs');
+			// Record the base hash, as a real push does — without it the entry
+			// looks like it was never synced and the rename is treated as a
+			// conflict the moment a concurrent pull flags it pending.
+			await vault.markAdapterSynced(
+				entry.id,
+				'test-fs',
+				hashContent('renamed externally'),
+			);
 
 			await engine.startWatching();
 

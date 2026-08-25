@@ -372,7 +372,19 @@ export class VaultReconciler {
 
 		const newName = newPath.split('/').pop() ?? '';
 
-		if (existing.pendingAdapters.length > 0) {
+		// A pending flag alone doesn't mean there's a local edit to preserve.
+		// The pull phase marks every entry missing from a remote listing as
+		// pending — and an externally renamed file IS missing from its old path.
+		// So a pull landing between the rename and its watch event would flag
+		// the entry, and a rename that's merely late would be misread as a
+		// conflict: the old file resurrected and pushed back alongside the new
+		// one. Same base-hash test as the content path: only fork when the local
+		// content actually diverged from what we last synced to this adapter.
+		const base = existing.syncedHashes?.[sourceAdapterId];
+		const hasUnsyncedLocalEdit =
+			base === undefined || base !== hashContent(existing.content ?? '');
+
+		if (existing.pendingAdapters.length > 0 && hasUnsyncedLocalEdit) {
 			debugLog(
 				`[Vault] rename conflict "${oldPath}" → "${newPath}" from ${sourceAdapterId} — pending ${JSON.stringify(existing.pendingAdapters)}`,
 			);

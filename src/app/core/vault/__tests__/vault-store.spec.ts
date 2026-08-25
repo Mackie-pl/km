@@ -302,6 +302,48 @@ describe('VaultStore', () => {
 			expect(synced?.pendingAdapters.length).toBe(0);
 			expect(synced?.pendingRenameFrom).toBeUndefined();
 		});
+
+		it('keeps the adapter pending when the entry changed mid-push', async () => {
+			const { vault } = setupVaultStore(createMockWorkspace());
+			await vault.init();
+
+			await vault.createFile('note.md', 'hello');
+			const pushed = vault.getByPath('note.md')!;
+
+			// User keeps typing while the upload of `pushed` is in flight.
+			await vault.updateFile(pushed.id, 'hello world');
+
+			await vault.markAdapterSynced(
+				pushed.id,
+				'test-fs',
+				'hash-of-hello',
+				pushed.revision,
+			);
+
+			const entry = vault.getByPath('note.md');
+			expect(entry?.content).toBe('hello world');
+			// Still pending — the newer revision was never uploaded.
+			expect(entry?.pendingAdapters).toContain('test-fs');
+			// Base hash describes what the remote actually holds.
+			expect(entry?.syncedHashes?.['test-fs']).toBe('hash-of-hello');
+		});
+
+		it('clears the adapter when the pushed revision is still current', async () => {
+			const { vault } = setupVaultStore(createMockWorkspace());
+			await vault.init();
+
+			await vault.createFile('note.md', 'hello');
+			const pushed = vault.getByPath('note.md')!;
+
+			await vault.markAdapterSynced(
+				pushed.id,
+				'test-fs',
+				'hash-of-hello',
+				pushed.revision,
+			);
+
+			expect(vault.getByPath('note.md')?.pendingAdapters.length).toBe(0);
+		});
 	});
 
 	describe('path index + putMany', () => {

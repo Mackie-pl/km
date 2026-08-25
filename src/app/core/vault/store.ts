@@ -526,19 +526,31 @@ export class VaultStore {
 	 * clears `pendingRenameFrom` once fully synced. `contentHash` (the pushed
 	 * content's hash) is recorded as the adapter's sync base so the reconciler
 	 * can tell a stale remote from a diverged one.
+	 *
+	 * `pushedRevision` is the revision the push actually uploaded. If the entry
+	 * has been edited since (the user kept typing during a slow upload), the
+	 * adapter stays pending so the next cycle pushes the newer content —
+	 * clearing it here would strand those edits locally and, worse, let a
+	 * refresh overwrite them with the stale remote. The hash is still recorded:
+	 * it describes what the remote now holds, which is exactly the base the
+	 * reconciler needs.
 	 */
 	async markAdapterSynced(
 		id: string,
 		adapterId: string,
 		contentHash?: string,
+		pushedRevision?: number,
 	): Promise<void> {
 		const entry = this.entries().get(id);
 		if (!entry) return;
 
+		const stalePush =
+			pushedRevision !== undefined && entry.revision !== pushedRevision;
+
 		const { pendingRenameFrom, ...rest } = entry;
-		const pendingAdapters = entry.pendingAdapters.filter(
-			(a) => a !== adapterId,
-		);
+		const pendingAdapters = stalePush
+			? entry.pendingAdapters
+			: entry.pendingAdapters.filter((a) => a !== adapterId);
 		const syncedHashes = contentHash
 			? { ...entry.syncedHashes, [adapterId]: contentHash }
 			: entry.syncedHashes;
