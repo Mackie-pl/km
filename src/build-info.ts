@@ -9,7 +9,7 @@ export interface BuildInfo {
 }
 
 export const BUILD_INFO: BuildInfo = {
-	version: '0.2.1',
+	version: '0.2.2',
 	gitSha: 'b2f4624',
 	builtAt: '2026-07-20T18:41:13.157Z',
 };
