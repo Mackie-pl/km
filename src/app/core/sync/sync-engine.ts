@@ -8,6 +8,13 @@ import {
 import { Router } from '@angular/router';
 import { AdaptersManager } from '@core/adapters/manager';
 import { WorkspaceService } from '@core/services/workspace.service';
+import { WorkspaceAccessService } from '@core/services/workspace-access.service';
+import {
+	ACCESS_REQUEST_RESULTS,
+	AccessLostError,
+} from '@core/adapters/access-error';
+import { DOM_EXCEPTION_NAMES } from '@core/utils/dom-exception-names';
+import { debugLog } from '@core/utils/debug-logger';
 import { timeout } from '@core/utils/async';
 import { VaultStore } from '@vault/store';
 import { getAdapterRoot } from '@core/adapters/adapter.interface';
@@ -69,6 +76,7 @@ export class SyncEngineService implements OnDestroy {
 	private readonly vault = inject(VaultStore);
 	private readonly manager = inject(AdaptersManager);
 	private readonly workspaceService = inject(WorkspaceService);
+	private readonly workspaceAccess = inject(WorkspaceAccessService);
 	private readonly router = inject(Router);
 
 	constructor() {
@@ -167,11 +175,17 @@ export class SyncEngineService implements OnDestroy {
 
 	/**
 	 * Pull then push — used by manual "Sync now" button.
+	 *
+	 * Starts by renewing expired adapter grants: this method is invoked
+	 * straight from the click, and browsers only allow the permission prompt
+	 * while that click's user activation is live. Doing it later (inside the
+	 * phase queue) is what made the re-sync button unable to re-grant access.
 	 */
 	async syncAll(): Promise<void> {
 		this.isSyncing.set(true);
 		try {
 			const adapters = this.getActiveAdapters();
+			await this.reauthorizeAdapters(adapters);
 			await this.registerScopes(adapters);
 			await this.runExclusive(() => this.pullPhase.execute(adapters));
 			await this.runExclusive(() => this.pushPhase.execute(adapters));
@@ -311,6 +325,47 @@ export class SyncEngineService implements OnDestroy {
 		this.lastSyncError.set(this.formatError(err));
 	}
 
+	/**
+	 * Renew adapter grants that can be re-requested in place (browser FS).
+	 *
+	 * Runs before the phase queue so the browser still sees the original
+	 * click's user activation. A denied or missing grant also flags the
+	 * workspace as access-lost, routing the user to the folder picker — the
+	 * only remedy once the browser refuses to prompt again.
+	 */
+	private async reauthorizeAdapters(
+		adapters: ActiveAdapterEntry[],
+	): Promise<void> {
+		for (const { adapter, root } of adapters) {
+			const requestAccess = adapter.requestAccess?.bind(adapter);
+			if (!requestAccess || !root) continue;
+
+			try {
+				const outcome = await requestAccess(root);
+				debugLog(
+					`[Sync] ${adapter.id} access request: ${outcome}`,
+				);
+				if (
+					outcome === ACCESS_REQUEST_RESULTS.DENIED ||
+					outcome === ACCESS_REQUEST_RESULTS.NO_HANDLE
+				) {
+					this.flagAccessLost();
+				}
+			} catch (err) {
+				console.warn(
+					`[Sync] Access request failed for ${adapter.id}:`,
+					err,
+				);
+			}
+		}
+	}
+
+	/** Surface the folder-access banner for the active workspace. */
+	private flagAccessLost(): void {
+		const ws = this.workspaceService.activeWorkspace();
+		if (ws) this.workspaceAccess.accessLost.set(ws);
+	}
+
 	private async registerScopes(
 		adapters: ActiveAdapterEntry[],
 	): Promise<void> {
@@ -349,8 +404,14 @@ export class SyncEngineService implements OnDestroy {
 	}
 
 	private formatError(err: unknown): string {
-		if (err instanceof DOMException && err.name === 'NotAllowedError') {
+		if (
+			err instanceof DOMException &&
+			err.name === DOM_EXCEPTION_NAMES.NOT_ALLOWED_ERROR
+		) {
 			return 'Sync permission needed — click to re-grant access';
+		}
+		if (err instanceof AccessLostError) {
+			return err.message;
 		}
 		if (err instanceof AggregateError) {
 			// The push/pull phases collect per-entry failures as strings; surface

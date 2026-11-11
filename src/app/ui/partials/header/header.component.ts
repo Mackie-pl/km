@@ -140,7 +140,10 @@ export class HeaderComponent {
 
 	/**
 	 * Trigger a sync cycle (browser only — needs a user gesture for FS API permission).
-	 * The engine manages its own syncFailed / isSyncing / lastSyncError signals.
+	 *
+	 * The click is load-bearing: `syncAll` renews expired folder grants before
+	 * any queued work, and the browser only shows that prompt while this
+	 * click's user activation is still live.
 	 */
 	async syncNow(): Promise<void> {
 		await this.syncEngine.syncAll();

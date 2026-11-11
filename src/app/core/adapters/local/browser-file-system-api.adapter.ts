@@ -3,12 +3,62 @@ import type {
 	Adapter,
 	FileEntry,
 } from '../adapter.interface';
+import {
+	ACCESS_LOST_REASONS,
+	ACCESS_REQUEST_RESULTS,
+	AccessLostError,
+	type AccessRequestResult,
+} from '../access-error';
+import { DOM_EXCEPTION_NAMES } from '@core/utils/dom-exception-names';
 import { HandleStore } from './handle-store';
+
+/** Permission modes accepted by the File System Access API. */
+const FILE_SYSTEM_MODE = {
+	READ_WRITE: 'readwrite',
+} as const;
+
+/** Results of `queryPermission()` / `requestPermission()`. */
+const PERMISSION_STATE = {
+	GRANTED: 'granted',
+	DENIED: 'denied',
+	PROMPT: 'prompt',
+} as const;
+
+type PermissionState =
+	(typeof PERMISSION_STATE)[keyof typeof PERMISSION_STATE];
+
+/** Root identifiers are `browser:<folder name>`. */
+const WORKSPACE_PATH_PREFIX = 'browser:';
+
+/** Default picker mode — the app edits files, so read-only is useless. */
+const WORKSPACE_PICK_MODE = FILE_SYSTEM_MODE.READ_WRITE;
 
 type WindowWithDirectoryPicker = Window & {
 	showDirectoryPicker: (options?: {
 		mode?: 'read' | 'readwrite';
 	}) => Promise<FileSystemDirectoryHandle>;
+};
+
+interface NavigatorWithUserActivation {
+	readonly userActivation?: { readonly isActive: boolean };
+}
+
+/**
+ * Whether the page currently holds transient user activation.
+ *
+ * `requestPermission()` only shows a prompt while activation is live; calling
+ * it from a timer, watcher, or promise continuation long after the click
+ * throws `SecurityError`. Environments without the `userActivation` API return
+ * true and let the call itself fail — `requestAccess()` maps that failure
+ * back to 'gesture-required'.
+ */
+const isUserGestureActive = (): boolean => {
+	// Cast through `unknown`: TS's DOM lib declares `userActivation` as always
+	// present, but it is not implemented everywhere (and not in jsdom).
+	const activation = (
+		navigator as unknown as NavigatorWithUserActivation
+	).userActivation;
+	return activation ? activation.isActive : true;
 };
 
 const isShowDirectoryPickerSupported = (
@@ -135,10 +185,10 @@ export class BrowserFileSystemApiAdapter implements Adapter {
 
 		try {
 			const dirHandle = await window.showDirectoryPicker({
-				mode: 'readwrite',
+				mode: WORKSPACE_PICK_MODE,
 			});
 			const name = dirHandle.name || 'Workspace';
-			const root = `browser:${name}`;
+			const root = `${WORKSPACE_PATH_PREFIX}${name}`;
 
 			// Store the handle in memory + IndexedDB so it survives reload
 			this.handleRegistry.set(root, dirHandle);
@@ -146,7 +196,10 @@ export class BrowserFileSystemApiAdapter implements Adapter {
 
 			return { path: root, name };
 		} catch (error) {
-			if (error instanceof DOMException && error.name === 'AbortError') {
+			if (
+				error instanceof DOMException &&
+				error.name === DOM_EXCEPTION_NAMES.ABORT_ERROR
+			) {
 				return null; // User cancelled the picker
 			}
 			throw error;
@@ -190,7 +243,7 @@ export class BrowserFileSystemApiAdapter implements Adapter {
 			// Silently ignore if the file doesn't exist
 			if (
 				!(error instanceof DOMException) ||
-				error.name !== 'NotFoundError'
+				error.name !== DOM_EXCEPTION_NAMES.NOT_FOUND_ERROR
 			) {
 				throw error;
 			}
@@ -353,22 +406,52 @@ export class BrowserFileSystemApiAdapter implements Adapter {
 	// ──────────────────────────────────────────────
 
 	/**
-	 * Look up the directory handle for a given root identifier.
+	 * Find the directory handle for a root, preferring the in-memory registry
+	 * and falling back to IndexedDB (which is what makes handles survive a
+	 * page reload).
+	 */
+	private async lookupHandle(
+		root: string,
+	): Promise<FileSystemDirectoryHandle | undefined> {
+		return (
+			this.handleRegistry.get(root) ??
+			(await this.handleStore.get(root))
+		);
+	}
+
+	/**
+	 * Read the current grant for a handle.
 	 *
-	 * Each workspace created via the browser picker gets a root like
-	 * `"browser:MyFolder"`. This method finds the stored handle so
-	 * file operations know which directory to work in.
+	 * Never prompts — that is only legal from a user gesture. A handle whose
+	 * record was invalidated (storage cleared while the page was open) is
+	 * reported as denied, which routes the user to re-pick the folder.
+	 */
+	private async queryPermission(
+		handle: FileSystemDirectoryHandle,
+	): Promise<PermissionState> {
+		try {
+			return await handle.queryPermission({
+				mode: FILE_SYSTEM_MODE.READ_WRITE,
+			});
+		} catch {
+			return PERMISSION_STATE.DENIED;
+		}
+	}
+
+	/**
+	 * Look up the directory handle for a given root identifier and verify the
+	 * grant is still live.
 	 *
 	 * Resolution order:
 	 *   1. In-memory registry (fast path)
 	 *   2. IndexedDB fallback (survives page reload)
-	 *   3. If found in IDB, lazily checks & re-requests permission
-	 *   4. If not found anywhere, throws
-	 *
-	 * Note: `requestPermission()` outside a user gesture returns `'denied'`
-	 * without showing a dialog. That's fine — the sync engine's catch block
-	 * handles it gracefully, and the user can click the sync button later
-	 * (which IS gesture-triggered) to re-grant permission.
+	 *   3. Check the grant on EVERY call — including the cached fast path.
+	 *      Browser grants expire on reload, so a handle being present says
+	 *      nothing about whether it is still usable. Trusting the cache is
+	 *      exactly what made expired grants surface as opaque `NotAllowedError`s.
+	 *   4. Not granted → throw `AccessLostError`, never prompt here. Prompts
+	 *      are only legal with live user activation, so the request belongs in
+	 *      `requestAccess()`, called from a click handler.
 	 */
 	private async resolveRoot(
 		root?: string,
@@ -378,60 +461,99 @@ export class BrowserFileSystemApiAdapter implements Adapter {
 				'BrowserFsAdapter: root is required (no workspace folder picked?)',
 			);
 
-		// 1. Fast path: already in memory
-		let handle = this.handleRegistry.get(root);
-		if (handle) return handle;
-
-		// 2. Fallback: try IndexedDB
-		handle = await this.handleStore.get(root);
+		const handle = await this.lookupHandle(root);
 		if (!handle)
-			throw new Error(
-				`BrowserFsAdapter: no handle for root "${root}". Pick a folder first.`,
+			throw new AccessLostError(
+				ACCESS_LOST_REASONS.NO_HANDLE,
+				`BrowserFsAdapter: no stored folder handle for "${root}". Re-select the workspace folder.`,
 			);
 
-		// Permission methods now available directly via global augmentation
-		const permission = await handle.queryPermission({
-			mode: 'readwrite',
-		});
-		if (permission !== 'granted') {
-			const result = await handle.requestPermission({
-				mode: 'readwrite',
-			});
-			if (result !== 'granted') {
-				throw new Error(
-					`BrowserFsAdapter: permission denied for root "${root}". Click sync to re-grant access.`,
-				);
-			}
+		const permission = await this.queryPermission(handle);
+		if (permission === PERMISSION_STATE.DENIED) {
+			throw new AccessLostError(
+				ACCESS_LOST_REASONS.DENIED,
+				`BrowserFsAdapter: access to "${root}" was denied. Re-select the workspace folder to restore it.`,
+			);
+		}
+		if (permission !== PERMISSION_STATE.GRANTED) {
+			throw new AccessLostError(
+				ACCESS_LOST_REASONS.PROMPT,
+				`BrowserFsAdapter: access to "${root}" has expired. Grant it again from a click (e.g. Sync Now).`,
+			);
 		}
 
-		// 4. Cache in memory for subsequent calls
+		// Cache in memory for subsequent calls
 		this.handleRegistry.set(root, handle);
 		return handle;
 	}
 
 	/**
-	 * Explicitly check and (if needed) request read/write permission for a root.
+	 * Re-request read/write permission for a root.
 	 *
-	 * Call this from UI handlers that have a user gesture context
-	 * (button clicks, menu items) so the browser can show the permission prompt.
-	 *
-	 * @returns true if permission is granted
+	 * MUST be invoked directly from a user-gesture handler (button click, menu
+	 * item) and before any long-running work. The File System Access API
+	 * rejects `requestPermission()` with `SecurityError` once transient
+	 * activation has expired, which is why this cannot run inside the sync
+	 * queue or a watcher.
 	 */
-	async ensurePermission(root: string): Promise<boolean> {
+	async requestAccess(root: string): Promise<AccessRequestResult> {
+		const handle = await this.lookupHandle(root);
+		if (!handle) return ACCESS_REQUEST_RESULTS.NO_HANDLE;
+
+		const current = await this.queryPermission(handle);
+		if (current === PERMISSION_STATE.GRANTED) {
+			this.handleRegistry.set(root, handle);
+			return ACCESS_REQUEST_RESULTS.GRANTED;
+		}
+		// A denied handle will not prompt again in this session; only a fresh
+		// picker selection can restore it.
+		if (current === PERMISSION_STATE.DENIED) {
+			return ACCESS_REQUEST_RESULTS.DENIED;
+		}
+		if (!isUserGestureActive()) {
+			return ACCESS_REQUEST_RESULTS.GESTURE_REQUIRED;
+		}
+
 		try {
-			const handle = await this.resolveRoot(root);
-			// Permission methods available directly via global augmentation
-			const perm = await handle.queryPermission({
-				mode: 'readwrite',
-			});
-			if (perm === 'granted') return true;
 			const result = await handle.requestPermission({
-				mode: 'readwrite',
+				mode: FILE_SYSTEM_MODE.READ_WRITE,
 			});
-			return result === 'granted';
+			if (result === PERMISSION_STATE.GRANTED) {
+				this.handleRegistry.set(root, handle);
+				return ACCESS_REQUEST_RESULTS.GRANTED;
+			}
+			// A dismissed prompt resolves as 'prompt' or 'denied' depending on
+			// the browser. Either way access is unusable this cycle, and the
+			// folder picker is the reliable second chance.
+			return ACCESS_REQUEST_RESULTS.DENIED;
+		} catch (error) {
+			if (
+				error instanceof DOMException &&
+				error.name === DOM_EXCEPTION_NAMES.SECURITY_ERROR
+			) {
+				return ACCESS_REQUEST_RESULTS.GESTURE_REQUIRED;
+			}
+			throw error;
+		}
+	}
+
+	/**
+	 * Check whether a stored root is still usable.
+	 *
+	 * `'prompt'` counts as accessible here: the grant is recoverable from the
+	 * next Sync Now click, so it must not raise the "re-pick the folder"
+	 * banner on every reload. Only a hard denial or a missing handle does.
+	 */
+	async verifyAccess(root: string): Promise<boolean> {
+		let handle: FileSystemDirectoryHandle | undefined;
+		try {
+			handle = await this.lookupHandle(root);
 		} catch {
 			return false;
 		}
+		if (!handle) return false;
+		const permission = await this.queryPermission(handle);
+		return permission !== PERMISSION_STATE.DENIED;
 	}
 
 	/**

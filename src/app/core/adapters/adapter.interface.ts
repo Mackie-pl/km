@@ -1,3 +1,5 @@
+import type { AccessRequestResult } from './access-error';
+
 export interface WorkspacePickResult {
 	path: string;
 	name: string;
@@ -91,6 +93,20 @@ export interface Adapter {
 	 * this (callers treat "not implemented" as "access assumed OK").
 	 */
 	verifyAccess?(root: string): Promise<boolean>;
+
+	/**
+	 * Optional: re-request access to `root`.
+	 *
+	 * Implemented by adapters whose grant can be renewed in place (the browser
+	 * File System Access API). Callers MUST invoke this directly from a user
+	 * gesture (button click, menu item): browsers only show the permission
+	 * prompt while transient user activation is live, and reject the request
+	 * with a `SecurityError` otherwise.
+	 *
+	 * The result is one of {@link AccessRequestResult}; adapters that cannot
+	 * re-grant should omit this method entirely.
+	 */
+	requestAccess?(root: string): Promise<AccessRequestResult>;
 
 	/**
 	 * Optional: release any global, non-workspace-scoped state the adapter holds

@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { AndroidOpenFileService } from '@services/android-open-file.service';
 import { WorkspaceAccessService } from '@services/workspace-access.service';
+import { SyncEngineService } from '@core/sync/sync-engine';
 
 /**
  * Stacked top-of-screen notification banners for out-of-band workspace issues:
@@ -21,6 +22,7 @@ import { WorkspaceAccessService } from '@services/workspace-access.service';
 })
 export class TopNotificationsComponent {
 	private readonly router = inject(Router);
+	private readonly syncEngine = inject(SyncEngineService);
 	readonly androidOpenFileService = inject(AndroidOpenFileService);
 	readonly workspaceAccessService = inject(WorkspaceAccessService);
 
@@ -28,5 +30,24 @@ export class TopNotificationsComponent {
 	openWorkspaceWizard(): void {
 		void this.router.navigate(['/workspace/new']);
 		this.androidOpenFileService.dismissUnsupported();
+	}
+
+	/**
+	 * Re-pick the lost folder and immediately resume syncing.
+	 *
+	 * The picker is itself the gesture that re-grants access, so the follow-up
+	 * sync needs no extra prompt. Without this kick the workspace would stay
+	 * stale until the next focus/tab-switch refresh.
+	 */
+	async repickFolder(): Promise<void> {
+		await this.workspaceAccessService.repick();
+		if (this.workspaceAccessService.accessLost()) return;
+
+		try {
+			await this.syncEngine.syncAll();
+		} catch {
+			// syncAll records the failure in its signals; the banner/header
+			// already reflect it.
+		}
 	}
 }

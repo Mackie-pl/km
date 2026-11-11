@@ -1,6 +1,11 @@
 import type { VaultStore } from '@vault/store';
 import type { ActiveAdapterEntry } from './sync-types';
 import type { FileEntry } from '@core/adapters/adapter.interface';
+import {
+	ACCESS_LOST_REASONS,
+	AccessLostError,
+} from '@core/adapters/access-error';
+import { DOM_EXCEPTION_NAMES } from '@core/utils/dom-exception-names';
 import { debugLog } from '@core/utils/debug-logger';
 
 /**
@@ -145,15 +150,19 @@ export class SyncPullPhase {
 
 	/**
 	 * Classify a pull error into a human-readable message.
-	 * NotAllowedError means browser FS API needs re-grant;
-	 * permission/forbidden means path access denied;
-	 * everything else is a generic failure.
+	 *
+	 * Access failures are distinguished by reason because the remedy differs:
+	 * an expired grant can be renewed from a click, whereas a denied grant or
+	 * a missing handle needs the folder to be re-picked. Pointing the user at
+	 * "click Sync Now" for a denial would just loop.
 	 */
 	private classifyPullError(err: unknown, adapterId: string): string {
-		if (err instanceof DOMException && err.name === 'NotAllowedError') {
-			const msg = `Sync permission needed for ${adapterId} — click Sync Now to re-grant access`;
-			console.warn(`[Sync] ${msg}`);
-			return msg;
+		if (err instanceof AccessLostError) {
+			return this.classifyAccessLost(err, adapterId);
+		}
+		if (err instanceof DOMException) {
+			const domMessage = this.classifyDomError(err, adapterId);
+			if (domMessage) return domMessage;
 		}
 		if (
 			err instanceof Error &&
@@ -167,5 +176,39 @@ export class SyncPullPhase {
 		const msg = `Sync pull failed for ${adapterId}: ${err instanceof Error ? err.message : String(err)}`;
 		console.error(`[Sync] ${msg}`, err);
 		return msg;
+	}
+
+	/** Map an {@link AccessLostError} to a message naming the right remedy. */
+	private classifyAccessLost(
+		err: AccessLostError,
+		adapterId: string,
+	): string {
+		const msg =
+			err.reason === ACCESS_LOST_REASONS.PROMPT
+				? `Sync permission needed for ${adapterId} — click Sync Now to grant folder access`
+				: `Sync permission needed for ${adapterId} — re-select the workspace folder to restore access`;
+		console.warn(`[Sync] ${msg}`);
+		return msg;
+	}
+
+	/** Map a raw `DOMException` from the File System Access API, if relevant. */
+	private classifyDomError(
+		err: DOMException,
+		adapterId: string,
+	): string | null {
+		if (err.name === DOM_EXCEPTION_NAMES.NOT_ALLOWED_ERROR) {
+			// The grant was revoked mid-cycle, after resolveRoot() checked it.
+			const msg = `Sync permission needed for ${adapterId} — click Sync Now to grant folder access`;
+			console.warn(`[Sync] ${msg}`);
+			return msg;
+		}
+		if (err.name === DOM_EXCEPTION_NAMES.SECURITY_ERROR) {
+			// A permission request ran outside a click, so the browser refused
+			// to prompt. Nothing can retry until the user acts.
+			const msg = `Sync skipped for ${adapterId}: the browser blocked a folder-permission request outside a click`;
+			console.warn(`[Sync] ${msg}`);
+			return msg;
+		}
+		return null;
 	}
 }

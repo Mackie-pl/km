@@ -5,9 +5,22 @@ import {
 	WorkspaceService,
 	type Workspace,
 } from '@core/services/workspace.service';
+import { WorkspaceAccessService } from '@core/services/workspace-access.service';
 import { AdaptersManager } from '@core/adapters/manager';
 import { ADAPTERS } from '@core/adapters/token';
 import { TestFsAdapter } from '@core/adapters/test-fs.adapter';
+import type {
+	Adapter,
+	FileEntry,
+	WorkspacePickResult,
+} from '@core/adapters/adapter.interface';
+import {
+	ACCESS_LOST_REASONS,
+	ACCESS_REQUEST_RESULTS,
+	AccessLostError,
+	type AccessLostReason,
+	type AccessRequestResult,
+} from '@core/adapters/access-error';
 import { signal, computed } from '@angular/core';
 import { createMockWorkspace } from '@core/__tests__/test-setup';
 import { timeout } from '@core/utils/async';
@@ -21,7 +34,10 @@ interface SyncTestContext {
 	workspaces: ReturnType<typeof signal<Workspace[]>>;
 }
 
-function setupSyncEngine(workspace?: Workspace | null): SyncTestContext {
+function setupSyncEngine(
+	workspace?: Workspace | null,
+	extraAdapters: Record<string, Adapter> = {},
+): SyncTestContext {
 	const activeWorkspace = signal<Workspace | null>(workspace ?? null);
 	const wsList = signal<Workspace[]>(workspace ? [workspace] : []);
 
@@ -52,6 +68,8 @@ function setupSyncEngine(workspace?: Workspace | null): SyncTestContext {
 				useValue: {
 					getAdaptersByIds: (ids: string[]) =>
 						ids.map((id) => {
+							const extra = extraAdapters[id];
+							if (extra) return extra;
 							if (id === 'test-fs') return testAdapter;
 							return {
 								id,
@@ -85,6 +103,63 @@ function setupSyncEngine(workspace?: Workspace | null): SyncTestContext {
 /** Wait for the 1s debounce in scheduleSync to elapse. */
 async function waitForDebounce(): Promise<void> {
 	await timeout(1100);
+}
+
+/**
+ * Stand-in for the browser FS adapter: file access fails with
+ * `AccessLostError` until `requestAccess()` has granted it.
+ */
+class AccessGateAdapter implements Adapter {
+	readonly id = 'browser-file-system-api';
+	readonly isLocal = true;
+	granted = false;
+	requestAccessCalls = 0;
+	listCalls = 0;
+
+	constructor(
+		private readonly accessResult: AccessRequestResult = ACCESS_REQUEST_RESULTS.GRANTED,
+		private readonly lostReason: AccessLostReason = ACCESS_LOST_REASONS.PROMPT,
+	) {}
+
+	isAvailable(): boolean {
+		return true;
+	}
+
+	pickWorkspaceFolder(): Promise<WorkspacePickResult | null> {
+		return Promise.resolve(null);
+	}
+
+	requestAccess(): Promise<AccessRequestResult> {
+		this.requestAccessCalls += 1;
+		if (this.accessResult === ACCESS_REQUEST_RESULTS.GRANTED) {
+			this.granted = true;
+		}
+		return Promise.resolve(this.accessResult);
+	}
+
+	async list(): Promise<FileEntry[]> {
+		this.listCalls += 1;
+		if (!this.granted) {
+			throw new AccessLostError(this.lostReason, 'folder access lost');
+		}
+		return Promise.resolve([]);
+	}
+
+	read(): Promise<string> {
+		return Promise.resolve('');
+	}
+
+	write(): Promise<void> {
+		return Promise.resolve();
+	}
+
+	delete(): Promise<void> {
+		return Promise.resolve();
+	}
+
+	rename(): Promise<void> {
+		return Promise.resolve();
+	}
 }
 
 /**
@@ -381,6 +456,61 @@ describe('SyncEngineService', () => {
 
 			const localOnDisk = await testAdapter.read('local.md');
 			expect(localOnDisk).toBe('local');
+		});
+	});
+
+	describe('syncAll — permission renewal', () => {
+		function accessWorkspace(): Workspace {
+			return createMockWorkspace({
+				activeSyncAdapters: ['browser-file-system-api'],
+				adapterConfigs: [
+					{
+						adapterId: 'browser-file-system-api',
+						path: 'browser:Notes',
+					},
+				],
+			});
+		}
+
+		it('renews access before reading the folder', async () => {
+			const ws = accessWorkspace();
+			const accessAdapter = new AccessGateAdapter();
+			const { engine, vault } = setupSyncEngine(ws, {
+				'browser-file-system-api': accessAdapter,
+			});
+			await vault.init();
+			expect(accessAdapter.granted).toBe(false);
+
+			await engine.syncAll();
+
+			// If the grant ran after the pull (or not at all) list() would have
+			// thrown and syncFailed would be true.
+			expect(accessAdapter.requestAccessCalls).toBe(1);
+			expect(accessAdapter.listCalls).toBeGreaterThan(0);
+			expect(engine.syncFailed()).toBe(false);
+		});
+
+		it('flags the workspace for re-picking when the grant is denied', async () => {
+			const ws = accessWorkspace();
+			const accessAdapter = new AccessGateAdapter(
+				ACCESS_REQUEST_RESULTS.DENIED,
+				ACCESS_LOST_REASONS.DENIED,
+			);
+			const { engine, vault } = setupSyncEngine(ws, {
+				'browser-file-system-api': accessAdapter,
+			});
+			await vault.init();
+
+			await expect(engine.syncAll()).rejects.toBeInstanceOf(
+				AggregateError,
+			);
+
+			expect(TestBed.inject(WorkspaceAccessService).accessLost()).toBe(
+				ws,
+			);
+			expect(engine.lastSyncError()).toContain(
+				're-select the workspace folder',
+			);
 		});
 	});
 

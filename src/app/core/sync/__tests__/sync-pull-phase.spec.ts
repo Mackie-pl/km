@@ -4,6 +4,10 @@ import { SyncPullPhase } from '../sync-pull-phase';
 import { VaultStore } from '@vault/store';
 import { createMockWorkspace, setupVaultStore } from '@core/__tests__/test-setup';
 import type { Adapter, FileEntry } from '@core/adapters/adapter.interface';
+import {
+	ACCESS_LOST_REASONS,
+	AccessLostError,
+} from '@core/adapters/access-error';
 import type { ActiveAdapterEntry } from '../sync-types';
 
 /**
@@ -124,5 +128,54 @@ describe('SyncPullPhase — orphan detection safety', () => {
 
 		expect(vault.getByPath('a.md')).toBeDefined();
 		expect(vault.getByPath('b.md')).toBeUndefined();
+	});
+});
+
+describe('SyncPullPhase — access-error messages', () => {
+	beforeEach(() => {
+		TestBed.resetTestingModule();
+	});
+
+	/** Pull once with `error` thrown from list(), returning the first message. */
+	async function pullMessage(error: Error): Promise<string> {
+		const { pull, adapters, adapter } = setup();
+		adapter.list = () => Promise.reject(error);
+		const rejection = await pull.execute(adapters).catch((err: unknown) => err);
+		expect(rejection).toBeInstanceOf(AggregateError);
+		const [message] = (rejection as AggregateError).errors as unknown[];
+		if (typeof message !== 'string') {
+			throw new Error('Expected a human-readable pull error message');
+		}
+		return message;
+	}
+
+	it('offers a click-to-grant retry when the browser can prompt again', async () => {
+		const message = await pullMessage(
+			new AccessLostError(ACCESS_LOST_REASONS.PROMPT, 'expired'),
+		);
+		expect(message).toContain('click Sync Now');
+	});
+
+	it('asks for a folder re-pick when access was denied', async () => {
+		const message = await pullMessage(
+			new AccessLostError(ACCESS_LOST_REASONS.DENIED, 'denied'),
+		);
+		expect(message).toContain('re-select the workspace folder');
+		expect(message).not.toContain('click Sync Now');
+	});
+
+	it('asks for a folder re-pick when the stored handle is gone', async () => {
+		const message = await pullMessage(
+			new AccessLostError(ACCESS_LOST_REASONS.NO_HANDLE, 'missing'),
+		);
+		expect(message).toContain('re-select the workspace folder');
+	});
+
+	it('never tells the user to click Sync Now for a SecurityError', async () => {
+		const message = await pullMessage(
+			new DOMException('User activation is required', 'SecurityError'),
+		);
+		expect(message).toContain('outside a click');
+		expect(message).not.toContain('click Sync Now');
 	});
 });
