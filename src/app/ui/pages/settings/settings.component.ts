@@ -4,6 +4,7 @@ import { ThemeService } from '@services/theme.service';
 import { Theme } from '@core/types/constants';
 import { SettingsService } from '@services/settings.service';
 import { ThemeButton } from '@ui/partials/settings/_theme-button';
+import { UpdateCardComponent } from '@ui/partials/settings/update-card.component';
 import { BUILD_INFO } from '@build-info';
 
 /**
@@ -14,7 +15,7 @@ import { BUILD_INFO } from '@build-info';
 @Component({
 	selector: 'app-settings',
 	standalone: true,
-	imports: [CommonModule, ThemeButton],
+	imports: [CommonModule, ThemeButton, UpdateCardComponent],
 	templateUrl: './settings.component.html',
 	styleUrl: './settings.component.scss',
 })

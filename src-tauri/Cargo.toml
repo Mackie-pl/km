@@ -28,3 +28,12 @@ tauri-plugin-dialog = "2"
 tauri-plugin-http = "2"
 tauri-plugin-android-fs = "28.2.2"
 tauri-plugin-deep-link = "2"
+
+# Updater stack is desktop-only: there is no updater on Android/iOS (the store
+# handles that), and pulling the crates into the mobile build would only add
+# dead weight — hence the target-specific dependency table instead of the main
+# `[dependencies]` one.
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-updater = "2"
+# Needed to relaunch the app after an update has been installed.
+tauri-plugin-process = "2"

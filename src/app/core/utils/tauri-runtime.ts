@@ -24,3 +24,18 @@ export function isAndroidRuntime(): boolean {
 		/android/i.test(navigator.userAgent)
 	);
 }
+
+/**
+ * True when running inside a Tauri desktop build on Windows.
+ *
+ * The updater behaves differently there: the NSIS installer takes over and
+ * quits the app itself (and relaunches it), so the frontend must NOT call
+ * `relaunch()` afterwards. Everywhere else the app has to restart itself.
+ */
+export function isWindowsRuntime(): boolean {
+	return (
+		isTauriRuntime() &&
+		typeof navigator !== 'undefined' &&
+		/windows/i.test(navigator.userAgent)
+	);
+}

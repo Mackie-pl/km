@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { AndroidOpenFileService } from '@services/android-open-file.service';
 import { WorkspaceAccessService } from '@services/workspace-access.service';
+import { UpdateService } from '@services/update.service';
 import { SyncEngineService } from '@core/sync/sync-engine';
 
 /**
@@ -25,11 +26,17 @@ export class TopNotificationsComponent {
 	private readonly syncEngine = inject(SyncEngineService);
 	readonly androidOpenFileService = inject(AndroidOpenFileService);
 	readonly workspaceAccessService = inject(WorkspaceAccessService);
+	readonly updateService = inject(UpdateService);
 
 	/** Open the workspace creation wizard, then dismiss the unsupported banner. */
 	openWorkspaceWizard(): void {
 		void this.router.navigate(['/workspace/new']);
 		this.androidOpenFileService.dismissUnsupported();
+	}
+
+	/** Download + install the update announced by the banner. */
+	installUpdate(): void {
+		void this.updateService.install();
 	}
 
 	/**

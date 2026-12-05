@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "updater",
+  "description": "In-app updates: check the release manifest, download + install it, then relaunch. Desktop only — the updater crates are not even compiled for Android/iOS (see Cargo.toml), so an unconditional permission would break the mobile build.",
+  "platforms": ["windows", "macOS", "linux"],
+  "windows": ["main"],
+  "permissions": ["updater:default", "process:allow-restart"]
+}

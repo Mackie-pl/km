@@ -25,6 +25,9 @@ A cross-platform, minimalistic note-taking app built with Angular + Tauri 2.0.
 | `pnpm run e2e:headed` | Run Playwright E2E tests (visible browser) |
 | `pnpm tauri dev`      | Start Tauri desktop app in dev mode        |
 
+Desktop builds update themselves in-app (signed manifest on GitHub Releases):
+see [docs/updates.md](docs/updates.md) for the release runbook and key custody.
+
 ## Project Structure
 
 ```

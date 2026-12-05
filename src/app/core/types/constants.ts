@@ -27,4 +27,6 @@ export type Theme = (typeof THEME)[keyof typeof THEME];
 export const STORAGE_KEY = {
 	THEME: 'app-theme',
 	SETTINGS: 'app-settings',
+	/** Last successful update check, epoch ms — throttles the startup check. */
+	UPDATE_LAST_CHECK: 'app-update-last-check',
 } as const;

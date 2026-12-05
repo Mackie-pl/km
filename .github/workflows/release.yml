@@ -40,6 +40,11 @@ jobs:
     needs: create-release
     strategy:
       fail-fast: false
+      # Serialize the matrix on purpose: tauri-action merges this job's platform
+      # entry into the release's latest.json with a read-modify-write, so two
+      # concurrent jobs can drop each other's entries — which would silently
+      # stop updates for whichever platform lost the race.
+      max-parallel: 1
       matrix:
         include:
           - platform: macos-latest
@@ -81,15 +86,21 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Updater signing (required — `bundle.createUpdaterArtifacts` is on).
+          # The private key is a minisign key: losing it or its password means
+          # no installed app can ever be updated again. See docs/updates.md.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           # Desktop code signing (optional — leave secrets unset to ship unsigned):
           # APPLE_CERTIFICATE / APPLE_CERTIFICATE_PASSWORD / APPLE_SIGNING_IDENTITY
           # APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID  (notarization)
-          # TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD  (updater)
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "dotta ${{ github.ref_name }}"
           releaseDraft: false
           prerelease: false
+          # Writes latest.json into this release, one platform entry per job.
+          updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
 
   # ---------------------------------------------------------------------------

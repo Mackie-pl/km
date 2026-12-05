@@ -57,6 +57,8 @@
     "@tauri-apps/plugin-fs": "~2.5.1",
     "@tauri-apps/plugin-http": "^2.5.9",
     "@tauri-apps/plugin-opener": "^2",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "buffer": "^6.0.3",
     "isomorphic-git": "^1.38.4",
     "postcss": "^8.5.14",

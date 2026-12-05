@@ -258,14 +258,28 @@ async fn oauth_loopback_wait(state: tauri::State<'_, OAuthLoopback>) -> Result<S
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_android_fs::init())
         .plugin(tauri_plugin_deep_link::init())
-        .manage(OAuthLoopback::default())
+        .manage(OAuthLoopback::default());
+
+    // Desktop-only: in-app updates (tauri-plugin-updater) and the relaunch call
+    // that follows them (tauri-plugin-process). Android/iOS ship through their
+    // stores, so the crates are target-gated in Cargo.toml and never compiled
+    // there — hence `#[cfg(desktop)]` here rather than a runtime check.
+    //
+    // TypeScript analogy: this shadowing is the Rust way of doing
+    // `builder = builder.withPlugin(x)` without declaring `mut`.
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+
+    builder
         // Register commands so the frontend can invoke them via `invoke()`
         .invoke_handler(tauri::generate_handler![
             greet,

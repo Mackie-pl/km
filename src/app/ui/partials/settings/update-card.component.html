@@ -1,0 +1,44 @@
+<!--
+  Settings → Updates card. Hidden on web/Android by the host `hidden` class
+  (see update-card.component.ts) — those builds have no updater.
+-->
+<section class="mb-6">
+	<h3
+		class="text-[10.5px] font-bold uppercase tracking-[0.08em] mb-3 text-ink-4"
+	>
+		Updates
+	</h3>
+	<div class="py-3 px-4 rounded-card border border-line bg-surface">
+		<div class="flex items-start justify-between gap-4">
+			<div class="flex flex-col min-w-0">
+				<span class="text-[13.5px] font-semibold text-ink-1">
+					{{ title() }}
+				</span>
+				<span class="text-xs text-ink-3">{{ detail() }}</span>
+			</div>
+			<button
+				type="button"
+				class="shrink-0 px-3 py-1.5 text-[12.5px] font-semibold rounded-lg border-none bg-accent text-white transition-opacity duration-150 cursor-pointer hover:opacity-90 disabled:opacity-60 disabled:cursor-default"
+				[disabled]="update.busy()"
+				(click)="onAction()"
+			>
+				{{ actionLabel() }}
+			</button>
+		</div>
+
+		@if (showProgress()) {
+			<div class="mt-3 h-1.5 rounded-full bg-line overflow-hidden">
+				<div
+					class="h-full bg-accent transition-[width] duration-200"
+					[style.width.%]="progressPercent()"
+				></div>
+			</div>
+		}
+
+		@if (showNotes()) {
+			<p class="mt-3 text-xs text-ink-3 whitespace-pre-line">
+				{{ update.notes() }}
+			</p>
+		}
+	</div>
+</section>

@@ -13,6 +13,7 @@ import { DialogService } from '@core/dialog/dialog.service';
 import { WorkspaceService } from '@services/workspace.service';
 import { AndroidOpenFileService } from '@services/android-open-file.service';
 import { WorkspaceAccessService } from '@services/workspace-access.service';
+import { UpdateService } from '@services/update.service';
 import { SettingsComponent } from '@ui/pages/settings/settings.component';
 import { WorkspaceConfig } from '@ui/pages/workspace-config/workspace-config';
 import { SidebarComponent } from '@ui/partials/sidebar/sidebar.component';
@@ -21,6 +22,9 @@ import { NoWorkspaceComponent } from './no-workspace/no-workspace.component';
 import { TopNotificationsComponent } from '@ui/partials/top-notifications/top-notifications.component';
 import { SearchOverlayComponent } from '@ui/partials/search-overlay/search-overlay.component';
 import { SearchService } from '@core/services/search.service';
+
+/** Let the app finish booting (vault open, first paint) before a network call. */
+const STARTUP_UPDATE_CHECK_DELAY_MS = 5_000;
 
 /**
  * App shell — sidebar + header + main content area.
@@ -59,6 +63,7 @@ export class AppComponent {
 	readonly searchService = inject(SearchService);
 	readonly androidOpenFileService = inject(AndroidOpenFileService);
 	readonly workspaceAccessService = inject(WorkspaceAccessService);
+	private readonly updateService = inject(UpdateService);
 
 	private nativeMenuInitialized = false;
 
@@ -180,6 +185,12 @@ export class AppComponent {
 		this.androidOpenFileService.handleAppLaunch().catch((error: unknown) => {
 			console.error('Failed to handle Android open-file intent:', error);
 		});
+
+		// Desktop: look for an update once the shell has settled (the service
+		// throttles itself to one check a day). No-op on web and Android.
+		setTimeout(() => {
+			void this.updateService.checkOnStartup();
+		}, STARTUP_UPDATE_CHECK_DELAY_MS);
 	}
 
 	/** Open the search overlay on Cmd+K / Ctrl+K. */

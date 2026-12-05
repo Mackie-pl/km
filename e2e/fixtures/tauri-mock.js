@@ -73,6 +73,14 @@
 				return { path: 'C:\\Users\\test\\notes' };
 			},
 		],
+		// Updater: never announce an update in E2E runs (the startup check would
+		// otherwise reject and paint "Update check failed" in Settings).
+		[
+			'plugin:updater|check',
+			function () {
+				return null;
+			},
+		],
 	]);
 
 	function mockInvoke(cmd) {

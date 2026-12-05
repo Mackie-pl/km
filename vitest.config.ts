@@ -11,6 +11,7 @@ export default defineConfig({
 	},
 	resolve: {
 		alias: {
+			'@build-info': path.resolve(__dirname, './src/build-info.ts'),
 			'@ui': path.resolve(__dirname, './src/app/ui'),
 			'@vault': path.resolve(__dirname, './src/app/core/vault'),
 			'@core': path.resolve(__dirname, './src/app/core'),

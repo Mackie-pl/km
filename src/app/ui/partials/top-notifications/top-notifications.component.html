@@ -51,4 +51,30 @@
 			</button>
 		</div>
 	}
+
+	@if (updateService.showBanner()) {
+		<div
+			class="pointer-events-auto flex items-center gap-4 px-4 py-3 bg-surface border-b border-line text-ink-1 shadow-hairline"
+		>
+			<p class="flex-1 text-[13px]">
+				dotta {{ updateService.availableVersion() }} is available.
+				<span class="text-ink-3">
+					Installing restarts the app — your notes are untouched.
+				</span>
+			</p>
+			<button
+				(click)="installUpdate()"
+				class="px-3 py-1.5 text-[12.5px] font-semibold rounded-lg bg-accent text-white hover:opacity-90 transition-opacity"
+			>
+				Update
+			</button>
+			<button
+				(click)="updateService.dismiss()"
+				class="px-2 py-1.5 text-[12.5px] font-semibold hover:opacity-70"
+				aria-label="Dismiss"
+			>
+				✕
+			</button>
+		</div>
+	}
 </div>
