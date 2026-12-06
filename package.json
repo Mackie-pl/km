@@ -20,12 +20,13 @@
     "lint": "eslint src --ext .ts,.html",
     "lint:fix": "eslint src --ext .ts,.html --fix",
     "jscpd": "jscpd src --reporters console --min-tokens 50 --ignore node_modules/** --ignore src-tauri/target/**",
+    "check:tauri-versions": "node scripts/check-tauri-versions.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test --config e2e/playwright.config.ts",
     "e2e:headed": "playwright test --config e2e/playwright.config.ts --headed",
     "e2e:report": "playwright show-report dist/e2e-report",
-    "verify": "pnpm run build && pnpm run lint && pnpm run test && pnpm run jscpd"
+    "verify": "pnpm run check:tauri-versions && pnpm run build && pnpm run lint && pnpm run test && pnpm run jscpd"
   },
   "private": true,
   "dependencies": {
@@ -51,10 +52,10 @@
     "@taiga-ui/polymorpheus": "^5.0.0",
     "@taiga-ui/styles": "^5.5.0",
     "@tailwindcss/postcss": "^4.3.0",
-    "@tauri-apps/api": "^2.11.1",
+    "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-deep-link": "^2.4.9",
-    "@tauri-apps/plugin-dialog": "^2.7.1",
-    "@tauri-apps/plugin-fs": "~2.5.1",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "~2.8.0",
     "@tauri-apps/plugin-http": "^2.5.9",
     "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-process": "^2.4.0",

@@ -32,12 +32,36 @@ jobs:
   # ---------------------------------------------------------------------------
 
   # ---------------------------------------------------------------------------
+  # Fail fast (seconds) if the npm and Rust Tauri packages drifted to different
+  # minors — `tauri build` rejects that, and without this check every desktop
+  # job would only discover it after finishing its setup.
+  # ---------------------------------------------------------------------------
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check Tauri NPM/Rust version alignment
+        run: node scripts/check-tauri-versions.mjs
+
+  # ---------------------------------------------------------------------------
   # Desktop — Windows, macOS (Intel + Apple Silicon), Linux
   # tauri-action creates/updates the GitHub Release and uploads bundles.
   # ---------------------------------------------------------------------------
   desktop:
     name: Desktop (${{ matrix.platform }})
-    needs: create-release
+    needs: [create-release, preflight]
     strategy:
       fail-fast: false
       # Serialize the matrix on purpose: tauri-action merges this job's platform
