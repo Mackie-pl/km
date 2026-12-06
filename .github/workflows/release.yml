@@ -33,8 +33,9 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Fail fast (seconds) if the npm and Rust Tauri packages drifted to different
-  # minors — `tauri build` rejects that, and without this check every desktop
-  # job would only discover it after finishing its setup.
+  # minors, or if the updater signing key cannot sign — `tauri build` rejects
+  # both, and without these checks every desktop job would only discover it
+  # after finishing its setup and a full 7-minute release compile.
   # ---------------------------------------------------------------------------
   preflight:
     name: Preflight
@@ -54,6 +55,21 @@ jobs:
 
       - name: Check Tauri NPM/Rust version alignment
         run: node scripts/check-tauri-versions.mjs
+
+      # A wrong (or absent) TAURI_SIGNING_PRIVATE_KEY_PASSWORD only surfaces
+      # after the bundles are built and the signer runs. Sign a throwaway file
+      # instead, so a bad key/password pair costs seconds, not a whole matrix.
+      - name: Verify updater signing key
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set - the updater cannot be signed."
+            exit 1
+          fi
+          printf 'signing preflight' > "$RUNNER_TEMP/preflight.bin"
+          pnpm exec tauri signer sign "$RUNNER_TEMP/preflight.bin"
 
   # ---------------------------------------------------------------------------
   # Desktop — Windows, macOS (Intel + Apple Silicon), Linux
