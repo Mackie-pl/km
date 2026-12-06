@@ -116,6 +116,7 @@
       ]
     },
     "dialog:allow-open",
+    "dialog:allow-save",
     "fs:default",
     "fs:allow-write-text-file",
     "fs:allow-read-text-file",

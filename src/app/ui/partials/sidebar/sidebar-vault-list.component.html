@@ -52,6 +52,9 @@
 					[contextEntry]="contextEntry()"
 					[renamingId]="renamingId()"
 					[expandedFolders]="expandedFolders()"
+					[canDownload]="fileActions.canDownload()"
+					[canUseSystemPath]="fileActions.canUseSystemPath()"
+					[revealLabel]="fileActions.revealLabel()"
 					(toggleFolder)="toggleFolder($event)"
 					(openFile)="openFile($event)"
 					(onContextMenu)="onEntryContextMenu($event)"
@@ -61,6 +64,9 @@
 					(deleteEntry)="deleteEntry($event)"
 					(archiveEntry)="archiveEntry($event)"
 					(createNewFileInFolder)="createNewFile($event)"
+					(downloadEntry)="downloadEntry($event)"
+					(copyPath)="copyPath($event)"
+					(revealEntry)="revealEntry($event)"
 				/>
 			}
 		}

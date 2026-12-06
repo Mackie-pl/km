@@ -139,6 +139,30 @@
 				Rename
 			</button>
 			<button
+				[class.hidden]="!canDownload() || entry.type !== 'file'"
+				class="flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-ink-1 hover:bg-hairline transition-colors duration-150 border-none bg-transparent cursor-pointer text-left"
+				(click)="downloadEntry.emit(entry)"
+			>
+				<svg lucideDownload class="size-4 flex-shrink-0"></svg>
+				Download .md
+			</button>
+			<button
+				[class.hidden]="!canUseSystemPath()"
+				class="flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-ink-1 hover:bg-hairline transition-colors duration-150 border-none bg-transparent cursor-pointer text-left"
+				(click)="copyPath.emit(entry)"
+			>
+				<svg lucideCopy class="size-4 flex-shrink-0"></svg>
+				Copy system path
+			</button>
+			<button
+				[class.hidden]="!canUseSystemPath()"
+				class="flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-ink-1 hover:bg-hairline transition-colors duration-150 border-none bg-transparent cursor-pointer text-left"
+				(click)="revealEntry.emit(entry)"
+			>
+				<svg lucideFolderOpen class="size-4 flex-shrink-0"></svg>
+				{{ revealLabel() }}
+			</button>
+			<button
 				class="flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-ink-1 hover:bg-hairline transition-colors duration-150 border-none bg-transparent cursor-pointer text-left"
 				(click)="archiveEntry.emit(entry)"
 			>

@@ -14,8 +14,11 @@ import { timeout } from '@core/utils/async';
 import {
 	LucideArchive,
 	LucideChevronRight,
+	LucideCopy,
+	LucideDownload,
 	LucideFilePlus,
 	LucideFolder,
+	LucideFolderOpen,
 	LucidePencil,
 	LucideTrash2,
 } from '@lucide/angular';
@@ -48,8 +51,11 @@ export interface TreeNode {
 		NgComponentOutlet,
 		LucideArchive,
 		LucideChevronRight,
+		LucideCopy,
+		LucideDownload,
 		LucideFilePlus,
 		LucideFolder,
+		LucideFolderOpen,
 		LucidePencil,
 		LucideTrash2,
 		TuiDropdownDirective,
@@ -66,6 +72,13 @@ export class SidebarTreeRowComponent implements OnDestroy {
 	readonly renamingId = input<string | null>(null);
 	readonly expandedFolders = input<Set<string>>(new Set());
 
+	/** Desktop-only download action visibility. */
+	readonly canDownload = input(false);
+	/** Copy-path / reveal visibility (native filesystem workspace only). */
+	readonly canUseSystemPath = input(false);
+	/** OS-appropriate label for the reveal action. */
+	readonly revealLabel = input('Reveal in file manager');
+
 	readonly toggleFolder = output<string>();
 	readonly openFile = output<VaultEntry>();
 	readonly onContextMenu = output<VaultEntry>();
@@ -75,6 +88,9 @@ export class SidebarTreeRowComponent implements OnDestroy {
 	readonly deleteEntry = output<VaultEntry | null>();
 	readonly archiveEntry = output<VaultEntry>();
 	readonly createNewFileInFolder = output<VaultEntry>();
+	readonly downloadEntry = output<VaultEntry | null>();
+	readonly copyPath = output<VaultEntry | null>();
+	readonly revealEntry = output<VaultEntry | null>();
 
 	/** The icon to show for this row — falls back to DEFAULT_NOTE_ICON for files, folder icon for folders. */
 	readonly displayIcon = computed(() => this.node().icon);

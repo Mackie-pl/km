@@ -8,6 +8,8 @@ import { ArchiveService } from '@vault/archive.service';
 import { TrashService } from '@vault/trash.service';
 import { SyncEngineService } from '@core/sync/sync-engine';
 import { AgentsService } from '@core/agents/agents.service';
+import { DialogService } from '@core/dialog/dialog.service';
+import { NoteFileActionsService } from '@services/note-file-actions.service';
 import {
 	SidebarTreeRowComponent,
 	TreeNode,
@@ -44,6 +46,10 @@ export class SidebarVaultListComponent {
 	private readonly trashService = inject(TrashService);
 	private readonly router = inject(Router);
 	private readonly syncEngine = inject(SyncEngineService);
+	private readonly dialog = inject(DialogService);
+
+	/** Download / copy-path / reveal actions for the context menu. */
+	protected readonly fileActions = inject(NoteFileActionsService);
 
 	/** Agent ids with a run currently in flight — shown with a pulsing dot. */
 	readonly runningAgentIds = computed(
@@ -326,6 +332,50 @@ export class SidebarVaultListComponent {
 		this.contextEntry.set(null);
 		await this.#leaveIfOpen(entry);
 		await this.archiveService.archive(entry.id);
+	}
+
+	/** Download a note as a `.md` file (desktop only — menu item is hidden elsewhere). */
+	async downloadEntry(entry: VaultEntry | null): Promise<void> {
+		if (!entry) return;
+		await this.#runFileAction(
+			() => this.fileActions.downloadMarkdown(entry),
+			'Download failed',
+		);
+	}
+
+	/** Copy the entry's absolute on-disk path to the clipboard. */
+	async copyPath(entry: VaultEntry | null): Promise<void> {
+		if (!entry) return;
+		await this.#runFileAction(
+			() => this.fileActions.copySystemPath(entry),
+			'Could not copy path',
+		);
+	}
+
+	/** Reveal the entry in the OS file manager. */
+	async revealEntry(entry: VaultEntry | null): Promise<void> {
+		if (!entry) return;
+		await this.#runFileAction(
+			() => this.fileActions.revealInFileManager(entry),
+			'Could not open file manager',
+		);
+	}
+
+	/** Close the menu, run `action`, and surface any failure in a dialog. */
+	async #runFileAction(
+		action: () => Promise<boolean>,
+		failureTitle: string,
+	): Promise<void> {
+		this.contextEntry.set(null);
+		try {
+			await action();
+		} catch (error) {
+			await this.dialog.alert({
+				title: failureTitle,
+				message:
+					error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 
 	/** Navigate home if the open editor entry is `entry` or lives inside it. */
