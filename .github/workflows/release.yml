@@ -150,7 +150,7 @@ jobs:
   # ---------------------------------------------------------------------------
   android:
     name: Android APK
-    needs: create-release
+    needs: [create-release, preflight]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -167,8 +167,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      # v4 no longer installs the legacy `tools` package: `sdkmanager tools`
+      # fails with "Failed to find package 'tools'" on current runner images.
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Install Android NDK
         run: sdkmanager "ndk;26.1.10909125"
